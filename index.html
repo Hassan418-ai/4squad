@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AutoSend Keyboard – Install</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+  :root { --bg:#f2f2f7; --card:#ffffff; --text:#111114; --muted:#6b6b76; --accent:#0a84ff; --line:#e1e1e8; --btn2:#e9eef7; --bad:#d70015; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0c0d12; --card:#171922; --text:#f2f2f7; --muted:#9a9aa8; --line:#262836; --btn2:#232636; --bad:#ff6961; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 -apple-system, system-ui, "Segoe UI", sans-serif;
+         padding: max(20px, env(safe-area-inset-top)) 16px max(28px, env(safe-area-inset-bottom)); }
+  main { max-width: 520px; margin: 0 auto; }
+  .head { display:flex; gap:14px; align-items:center; margin-bottom:18px; }
+  .head img { width:72px; height:72px; border-radius:18px; }
+  h1 { font-size:22px; margin:0; } .sub { color:var(--muted); font-size:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px; margin-bottom:14px; }
+  h2 { font-size:16px; margin:0 0 4px; } p { margin:4px 0 12px; color:var(--muted); font-size:14px; }
+  input { width:100%; padding:13px; border-radius:12px; border:1px solid var(--line); background:var(--bg); color:var(--text); font-size:16px; }
+  .btn { display:block; width:100%; text-align:center; text-decoration:none; border:0; border-radius:12px; padding:13px; margin-top:10px;
+         font:600 16px -apple-system, system-ui, sans-serif; background:var(--accent); color:#fff; cursor:pointer; }
+  .btn.alt { background:var(--btn2); color:var(--text); }
+  .btn[disabled] { opacity:.6; }
+  ol { margin:6px 0 0; padding-left:20px; color:var(--muted); font-size:14px; } li { margin:4px 0; }
+  #msg { min-height:20px; font-size:14px; margin-top:8px; color:var(--muted); } #msg.bad { color:var(--bad); font-weight:600; }
+  .hidden { display:none; }
+  footer { text-align:center; color:var(--muted); font-size:12px; margin-top:18px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="head">
+    <img src="icon.png" alt="">
+    <div><h1>AutoSend Keyboard</h1><div class="sub">Private download · enter your password</div></div>
+  </div>
+
+  <form class="card" id="form" autocomplete="off">
+    <h2>Enter password</h2>
+    <p>You received this password from the seller.</p>
+    <input id="pw" type="password" placeholder="Password" autocapitalize="off" autocorrect="off" spellcheck="false" required>
+    <button class="btn" id="go" type="submit">Unlock</button>
+    <div id="msg"></div>
+  </form>
+
+  <div class="card hidden" id="unlocked">
+    <h2>Unlocked</h2>
+    <p>Get the file, then sign and install it in ESign or KSign.</p>
+    <button class="btn hidden" id="share" type="button">Share to ESign / KSign</button>
+    <a class="btn alt" id="dl" href="#" download="AutoSendKeyboard.ipa">Download IPA</a>
+    <ol>
+      <li>Open <b>Files → Downloads</b>, tap the IPA and choose <b>ESign</b> or <b>KSign</b> (or open the app and import it)</li>
+      <li>Sign it with your certificate and install</li>
+      <li>Settings → General → VPN &amp; Device Management → <b>Trust</b></li>
+      <li>Settings → General → Keyboard → Keyboards → <b>Add New Keyboard → AutoSend</b></li>
+      <li>Hold the 🌐 key in any chat, pick <b>AutoSend</b>, tap <b>⚙</b> for settings</li>
+    </ol>
+  </div>
+
+  <footer>Not on the App Store. You need a signing app with a certificate.</footer>
+</main>
+<script src="vaultcrypto.js"></script>
+<script>
+  var msg = document.getElementById('msg');
+  function say(t, bad) { msg.textContent = t; msg.className = bad ? 'bad' : ''; }
+
+  document.getElementById('form').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    var go = document.getElementById('go');
+    go.disabled = true; say('Checking…');
+    try {
+      var res = await fetch('vault.json', { cache: 'no-store' });
+      if (!res.ok) throw new Error('vault');
+      var vault = await res.json();
+      var bytes = await VaultCrypto.openVault(vault, document.getElementById('pw').value);
+      if (!bytes) { say('Wrong password', true); go.disabled = false; return; }
+
+      var name = vault.name || 'AutoSendKeyboard.ipa';
+      var file = new File([bytes], name, { type: 'application/octet-stream' });
+      var dl = document.getElementById('dl');
+      dl.href = URL.createObjectURL(file);
+      dl.setAttribute('download', name);
+
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        var sh = document.getElementById('share');
+        sh.classList.remove('hidden');
+        sh.onclick = function () { navigator.share({ files: [file] }).catch(function () {}); };
+      }
+      document.getElementById('form').classList.add('hidden');
+      document.getElementById('unlocked').classList.remove('hidden');
+    } catch (err) {
+      say('Could not load the download. Try again.', true);
+      go.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>
