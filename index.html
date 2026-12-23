@@ -19,11 +19,14 @@
   .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px; margin-bottom:14px; }
   h2 { font-size:16px; margin:0 0 4px; } p { margin:4px 0 12px; color:var(--muted); font-size:14px; }
   input { width:100%; padding:13px; border-radius:12px; border:1px solid var(--line); background:var(--bg); color:var(--text); font-size:16px; }
+  .show { display:flex; align-items:center; gap:8px; margin-top:10px; font-size:14px; color:var(--muted); }
+  .show input { width:18px; height:18px; padding:0; margin:0; }
   .btn { display:block; width:100%; text-align:center; text-decoration:none; border:0; border-radius:12px; padding:13px; margin-top:10px;
          font:600 16px -apple-system, system-ui, sans-serif; background:var(--accent); color:#fff; cursor:pointer; }
   .btn.alt { background:var(--btn2); color:var(--text); }
   .btn[disabled] { opacity:.6; }
   ol { margin:6px 0 0; padding-left:20px; color:var(--muted); font-size:14px; } li { margin:4px 0; }
+  #smsg { font-size:14px; margin-top:8px; color:var(--bad); font-weight:600; }
   #msg { min-height:20px; font-size:14px; margin-top:8px; color:var(--muted); } #msg.bad { color:var(--bad); font-weight:600; }
   .hidden { display:none; }
   footer { text-align:center; color:var(--muted); font-size:12px; margin-top:18px; }
@@ -40,17 +43,18 @@
     <h2>Enter password</h2>
     <p>You received this password from the seller.</p>
     <input id="pw" type="password" placeholder="Password" autocapitalize="off" autocorrect="off" spellcheck="false" required>
+    <label class="show"><input id="see" type="checkbox"> Show password</label>
     <button class="btn" id="go" type="submit">Unlock</button>
     <div id="msg"></div>
   </form>
 
   <div class="card hidden" id="unlocked">
     <h2>Unlocked</h2>
-    <p>Get the file, then sign and install it in ESign or KSign.</p>
-    <button class="btn hidden" id="share" type="button">Share to ESign / KSign</button>
-    <a class="btn alt" id="dl" href="#" download="AutoSendKeyboard.ipa">Download IPA</a>
+    <p>Send the app to your signing app, then sign and install it there.</p>
+    <button class="btn" id="share" type="button">Share to ESign / KSign / GBox</button>
+    <div id="smsg" role="status"></div>
     <ol>
-      <li>Open <b>Files → Downloads</b>, tap the IPA and choose <b>ESign</b> or <b>KSign</b> (or open the app and import it)</li>
+      <li>Tap <b>Share</b>, then pick <b>ESign</b>, <b>KSign</b>, <b>GBox</b> or your own signing app. Not in the list? Swipe the app row left and tap <b>More</b></li>
       <li>Sign it with your certificate and install</li>
       <li>Settings → General → VPN &amp; Device Management → <b>Trust</b></li>
       <li>Settings → General → Keyboard → Keyboards → <b>Add New Keyboard → AutoSend</b></li>
@@ -60,37 +64,61 @@
 
   <footer>Not on the App Store. You need a signing app with a certificate.</footer>
 </main>
-<script src="vaultcrypto.js"></script>
+<script src="vaultcrypto.js?v=2"></script>
 <script>
   var msg = document.getElementById('msg');
   function say(t, bad) { msg.textContent = t; msg.className = bad ? 'bad' : ''; }
+
+  document.getElementById('see').addEventListener('change', function () {
+    document.getElementById('pw').type = this.checked ? 'text' : 'password';
+  });
+
+  function fail(text) { var e = new Error(text); e.shown = true; return e; }
+
+  async function loadVault() {
+    var res;
+    try { res = await fetch('vault.json?t=' + Date.now(), { cache: 'no-store' }); }
+    catch (e) { throw fail('No connection. Check your internet and try again.'); }
+    if (res.status === 404) throw fail('vault.json is missing from the website. Tell the seller.');
+    if (!res.ok) throw fail('The website returned error ' + res.status + '. Try again in a minute.');
+    var v;
+    try { v = await res.json(); } catch (e) { v = null; }
+    if (!v || !v.slots || !v.ct) throw fail('vault.json is damaged. Tell the seller to upload it again.');
+    return v;
+  }
 
   document.getElementById('form').addEventListener('submit', async function (e) {
     e.preventDefault();
     var go = document.getElementById('go');
     go.disabled = true; say('Checking…');
     try {
-      var res = await fetch('vault.json', { cache: 'no-store' });
-      if (!res.ok) throw new Error('vault');
-      var vault = await res.json();
-      var bytes = await VaultCrypto.openVault(vault, document.getElementById('pw').value);
-      if (!bytes) { say('Wrong password', true); go.disabled = false; return; }
+      if (!window.VaultCrypto) throw fail('vaultcrypto.js is missing from the website. Tell the seller.');
+      if (!window.crypto || !crypto.subtle) throw fail('Open this link in Safari, with https:// at the start.');
+      var vault = await loadVault();
+      var typed = document.getElementById('pw').value;
+      var bytes = await VaultCrypto.openVault(vault, typed);
+      // Phones often add a space when a password is pasted
+      if (!bytes && typed.trim() !== typed) bytes = await VaultCrypto.openVault(vault, typed.trim());
+      if (!bytes) { say('Wrong password. Capital letters matter. Tick "Show password" to check it.', true); go.disabled = false; return; }
 
       var name = vault.name || 'AutoSendKeyboard.ipa';
       var file = new File([bytes], name, { type: 'application/octet-stream' });
-      var dl = document.getElementById('dl');
-      dl.href = URL.createObjectURL(file);
-      dl.setAttribute('download', name);
-
+      var sh = document.getElementById('share'), smsg = document.getElementById('smsg');
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        var sh = document.getElementById('share');
-        sh.classList.remove('hidden');
-        sh.onclick = function () { navigator.share({ files: [file] }).catch(function () {}); };
+        sh.onclick = function () {
+          smsg.textContent = '';
+          navigator.share({ files: [file] }).catch(function (e) {
+            if (e && e.name !== 'AbortError') smsg.textContent = 'Sharing did not work. Open this page in Safari and try again.';
+          });
+        };
+      } else {
+        sh.classList.add('hidden');
+        smsg.textContent = 'This browser cannot share the app. Open this page in Safari on your iPhone.';
       }
       document.getElementById('form').classList.add('hidden');
       document.getElementById('unlocked').classList.remove('hidden');
     } catch (err) {
-      say('Could not load the download. Try again.', true);
+      say(err && err.shown ? err.message : 'Error: ' + (err && err.message || err), true);
       go.disabled = false;
     }
   });
